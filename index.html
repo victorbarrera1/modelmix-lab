@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>ModelMix Lab · Simulador</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f4f4ee;color:#172e30;margin:0 auto;padding:3vw;max-width:1180px;font:16px/1.45 system-ui}
+header,article div,nav{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:2px solid;padding-bottom:14px;letter-spacing:.07em}
+h1{font-size:clamp(28px,4vw,52px);letter-spacing:-.045em;margin:26px 0 0;line-height:1.1}
+p{margin:10px 0 22px}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+article{background:white;border:1px solid #cbd4cb;padding:18px;border-radius:14px}
+article:last-child{background:#133e3e;color:white}
+strong{display:block;font:600 28px monospace;margin:14px 0 0}
+small,label,button,th{font-size:14px}
+article div{font-size:14px;margin-top:8px}
+meter{display:block;width:100%;height:16px;accent-color:#188967}
+aside{background:#d8efdf;padding:14px;margin:14px 0;border-radius:10px}
+input,button{border:1px solid #adbcb6;border-radius:7px;background:white;color:inherit;font:inherit;padding:7px;width:100%}
+button{width:auto;cursor:pointer;background:#173d3e;color:white;padding:8px 15px}
+nav label{flex:1;min-width:138px}
+table{width:100%;text-align:right;border-collapse:collapse;min-width:740px}
+th:first-child{text-align:left;white-space:nowrap}
+td,th{padding:5px}
+td input{text-align:right}
+.wrap{overflow:auto;margin:18px 0 8px}
+@media(max-width:740px){section{grid-template-columns:1fr}}
+</style>
+<header><b>◩ &nbsp; MODELMIX LAB</b><small>LOCAL · DATOS SINTÉTICOS</small></header>
+<h1>¿Cuánto cuesta pasar las pruebas?</h1>
+<p>Simula una corrección de código que debe superar tres casos de prueba. Todos los importes son hipotéticos, en USD.</p>
+<main aria-live="polite"></main>
+<header><b>Supuestos por tarea</b><button id="reset">Restaurar demo</button></header>
+<form onsubmit="return false" autocomplete="off"><nav></nav><div class="wrap"><table>
+<thead><tr><th>Rol</th><th>Tokens entrada</th><th>Tokens salida</th><th>USD/M entrada</th><th>USD/M salida</th><th>Segundos</th><th>Pasa (%)</th></tr></thead>
+<tbody></tbody></table></div></form>
+<small>M = millón de tokens. Cada fila representa un perfil de modelo editable. “Pasa” es la probabilidad de superar los tres casos en un intento.</small>
+<details><summary>Cómo leer la simulación</summary>
+<p>Único repite el mismo modelo si falla. Equipo paga un plan y repite el ejecutor si falla. Escalado añade un intento de rescate tras agotar los del ejecutor. Cada intento incluye una batería de pruebas. El tope detiene la ruta antes del primer paso que no cabe.</p>
+<p>Las cifras son promedios por tarea salvo el costo por éxito, que divide el gasto medio entre la probabilidad de pasar. Los intentos se suponen independientes. El equilibrio mantiene fija la tasa de éxito y la ruta actual. Cambiar el tope puede alterar ambas.</p></details>
+<script src="engine.js"></script>
+<script>
+const select=s=>document.querySelector(s)
+const fields=['input','output','inRate','outRate','time','pass']
+const roles={solo:['Único',2000,1000,5,15,8,85],plan:['Orquestador',800,200,5,15,3],worker:['Ejecutor',2400,1200,1,3,5,60],rescue:['Rescate',3000,900,5,15,9,90]}
+function control(id,label,v,max=1e7,step='any'){
+ return '<input required type="number" aria-label="'+label+'" id="'+id+'" min="0" max="'+max+'" step="'+step+'" value="'+v+'">'
+}
+select('nav').innerHTML=[['budget','Tope USD',0.08],['retries','Reintentos (0–10)',1,10,1],['check','USD por batería',0.001],['seconds','Seg. por batería',2]].map(a=>'<label>'+a[1]+control(...a)+'</label>').join('')
+select('tbody').innerHTML=Object.entries(roles).map(([key,[name,...values]])=>'<tr><th>'+name+'</th>'+values.map((v,i)=>'<td>'+control(key+i,name+' '+document.querySelectorAll('thead th')[i+1].textContent,v,i===5?100:1e9,i<2?1:'any')+'</td>').join('')+(values.length===5?'<td>—</td>':'')+'</tr>').join('')
+const val=id=>select('#'+id).valueAsNumber
+const usd=n=>n===null?'Sin éxitos':'$'+(n && Math.abs(n)<0.000005?n.toExponential(2):n.toFixed(5))
+const pct=n=>(100*n).toFixed(2)+' %'
+function draw(){
+ const out=select('main')
+ if(!select('form').checkValidity()){out.innerHTML='<aside>Revisa los valores. Usa cantidades positivas o cero, porcentajes hasta 100 y reintentos enteros hasta 10.</aside>';return}
+ const config={budget:val('budget'),retries:val('retries'),check:val('check'),seconds:val('seconds')}
+ for(const k in roles) config[k]=Object.fromEntries(fields.slice(0,roles[k].length-1).map((f,i)=>[f,val(k+i)]))
+ const rows=compare(config), names=['Único','Equipo','Escalado']
+ out.innerHTML='<section>'+rows.map((r,i)=>'<article><b>0'+(i+1)+' &nbsp; '+names[i]+'</b><strong>'+usd(r.unit)+'</strong><small>USD por éxito</small>'+
+ Object.entries({'Éxito':pct(r.success),'Gasto medio':usd(r.cost),'Tiempo':r.time.toFixed(2)+' s','Baterías':r.tests.toFixed(2),'Intentos extra':r.extra.toFixed(2),'Rescate':pct(r.escalated),'Freno por tope':pct(r.blocked)}).map(([k,v],j)=>'<div>'+k+'<b>'+v+'</b></div>'+(j?'':'<meter aria-label="Éxito" value="'+Math.min(1,r.success)+'"></meter>')).join('')+'</article>').join('')+'</section><aside><b>Equilibrio frente a Único</b> · Cambio en gasto medio por tarea para igualar su costo por éxito, con éxito fijo.<br>'+rows.slice(1).map(({margin:m},i)=>names[i+1]+' → '+(m===null?'sin comparación':Math.abs(m)<1e-14?'empate':(m>0?'puede subir ':'debe bajar ')+usd(Math.abs(m)))).join(' &nbsp; · &nbsp; ')+'</aside>'
+}
+select('form').oninput=draw
+select('#reset').onclick=()=>{select('form').reset();draw()}
+draw()
+if(location.hash==="#test"){
+ const summary=()=>Array.from(document.querySelectorAll("strong"),e=>e.textContent).join("|")
+ const initial=summary()
+ select("#budget").value=0
+ select("#budget").dispatchEvent(new Event("input",{bubbles:true}))
+ const stopped=summary()
+ select("#reset").click()
+ if(initial==="$0.03059|$0.02000|$0.02187" && stopped==="Sin éxitos|Sin éxitos|Sin éxitos" && summary()===initial) document.title="Prueba OK"
+}
+</script></html>
